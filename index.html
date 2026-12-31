@@ -244,6 +244,7 @@ main{padding:14px 12px 18px!important;min-height:100vh}
       const bar=document.createElement('div');
       const button=(label,fn)=>{const b=document.createElement('button');b.type='button';b.className='smallbtn';b.textContent=label;b.onclick=()=>fn(b);bar.append(b);};
       button('Copiar',b=>navigator.clipboard.writeText(code).then(()=>b.textContent='Copiado!'));
+      if(lang==='html')button('Abrir',()=>openFile(code));
       if(lang==='html')button('Visualizar',b=>{
         const old=bar.nextElementSibling?.nextElementSibling;
         if(old?.tagName==='IFRAME'){old.remove();b.textContent='Visualizar';return;}
@@ -254,6 +255,24 @@ main{padding:14px 12px 18px!important;min-height:100vh}
       });
       el.append(bar,pre);
     });
+  }
+  // Abre a página criada em tela cheia, isolada do app
+  function openFile(code){
+    const box=document.createElement('div');
+    box.style.cssText='position:fixed;inset:0;z-index:30;background:#fff;display:flex;flex-direction:column';
+    const bar=document.createElement('div');
+    bar.style.cssText='display:flex;gap:8px;padding:10px;padding-top:max(10px,env(safe-area-inset-top))';
+    const button=(label,fn)=>{const b=document.createElement('button');b.type='button';b.className='smallbtn';b.textContent=label;b.onclick=fn;bar.append(b);};
+    button('✕ Fechar',()=>box.remove());
+    button('⬇ Baixar arquivo',()=>{
+      const a=document.createElement('a');
+      a.href=URL.createObjectURL(new Blob([code],{type:'text/html'}));
+      a.download='projeto.html';a.click();
+      setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+    });
+    const f=document.createElement('iframe');
+    f.sandbox='allow-scripts';f.srcdoc=code;f.style.cssText='flex:1;border:0;width:100%';
+    box.append(bar,f);document.body.append(box);
   }
   async function timedFetch(url,options={},ms=60000){
     const c=new AbortController();
@@ -300,24 +319,38 @@ main{padding:14px 12px 18px!important;min-height:100vh}
     busy=true;send.disabled=true;
     input.value='';
     addMessage('user',message);
-    const pending=addMessage('assistant','Gemini está pensando…');
     history.push({role:'user',parts:[{text:message}]});
-    try{
-      const response=await timedFetch('/api/chat',{
-        method:'POST',
-        headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({model:currentModel,contents:history})
-      },120000);
+    let pending;
+    // Cada agente recebe a conversa mais o trabalho dos colegas
+    async function agent(role,title,notes){
+      pending=addMessage('assistant',title+' trabalhando…');
+      const contents=history.slice(0,-1).concat({role:'user',parts:[{text:message+notes}]});
+      const response=await timedFetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:currentModel,role,contents})},120000);
       const data=await response.json();
       if(!response.ok)throw new Error(data.error||'Não foi possível obter uma resposta.');
-      const answer=data.text||'O Gemini não retornou texto.';
-      render(pending,answer);
+      if(!data.text)throw new Error(title+' não retornou texto.');
+      const shown=data.text.replace(/^DIRETO:\s*/,'');
+      render(pending,shown);
+      pending.prepend(Object.assign(document.createElement('strong'),{textContent:title+'\n'}));
+      chatBody.scrollTop=chatBody.scrollHeight;
+      return data.text;
+    }
+    try{
+      let answer=await agent('gerente','👔 Gerente','');
+      if(!answer.startsWith('DIRETO:')){
+        const plan='\n\nPLANO DO GERENTE:\n'+answer;
+        const design='\n\nDESIGN:\n'+await agent('designer','🎨 Designer',plan);
+        const code=await agent('programador','💻 Programador',plan+design);
+        answer=await agent('revisor','🔍 Revisor',plan+'\n\nCÓDIGO DO PROGRAMADOR:\n'+code);
+        const html=answer.match(/```html[^\n]*\n([\s\S]*?)\n[ \t]*```/i);
+        if(html)openFile(html[1]);
+      }
       history.push({role:'model',parts:[{text:answer}]});
     }catch(e){
       pending.textContent='Erro: '+e.message;
       history.pop();
     }finally{
-      busy=false;send.disabled=false;input.focus();chatBody.scrollTop=chatBody.scrollHeight;
+      busy=false;send.disabled=false;chatBody.scrollTop=chatBody.scrollHeight;
     }
   }
   send.addEventListener('click',sendMessage);

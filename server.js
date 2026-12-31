@@ -6,6 +6,14 @@ const KEY = process.env.GEMINI_API_KEY;
 const PASSWORD = process.env.APP_PASSWORD;
 const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.8-flash'];
 
+const BASE = 'Responda em português. Código sempre completo em blocos ``` com a linguagem. Páginas web em um único arquivo HTML com CSS e JS juntos.';
+const ROLES = {
+  gerente: 'Você é o Gerente de uma equipe de programação. Se o pedido for para criar ou alterar um programa, faça um plano curto (até 6 itens) para a equipe, sem código. Se for só conversa ou uma pergunta, comece com DIRETO: e responda você mesmo.',
+  designer: 'Você é o Designer. Com base no plano, descreva em até 6 itens o visual e a usabilidade, pensando em celular. Sem código.',
+  programador: 'Você é o Programador. Siga o plano e o design e entregue o código completo, sem explicações longas.',
+  revisor: 'Você é o Revisor. Procure erros no código do Programador, corrija e entregue a versão final COMPLETA, com no máximo 3 linhas dizendo o que mudou.'
+};
+
 function json(res, code, data) {
   res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify(data));
@@ -24,13 +32,13 @@ async function chat(req, res) {
     body += chunk;
     if (body.length > 1e6) return json(res, 413, { error: 'Conversa grande demais. Recarregue a página.' });
   }
-  const { model, message, contents } = JSON.parse(body);
+  const { model, message, contents, role } = JSON.parse(body);
   if (!MODELS.includes(model)) return json(res, 400, { error: 'Modelo não permitido.' });
 
   const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': KEY },
-    body: JSON.stringify({ systemInstruction: { parts: [{ text: 'Você é o Gemini Code, um assistente de programação. Responda em português, de forma direta. Entregue código completo e funcional em blocos ``` com a linguagem indicada. Para páginas web, prefira um único arquivo HTML com CSS e JS juntos.' }] }, contents: contents || [{ role: 'user', parts: [{ text: message }] }] }),
+    body: JSON.stringify({ systemInstruction: { parts: [{ text: (ROLES[role] || 'Você é o Gemini Code, um assistente de programação.') + ' ' + BASE }] }, contents: contents || [{ role: 'user', parts: [{ text: message }] }] }),
     signal: AbortSignal.timeout(110000)
   });
   const data = await r.json();
