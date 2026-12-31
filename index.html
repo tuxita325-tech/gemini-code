@@ -231,6 +231,30 @@ main{padding:14px 12px 18px!important;min-height:100vh}
     chatBody.scrollTop=chatBody.scrollHeight;
     return content;
   }
+  // Mostra blocos de código com botões; tudo via textContent, sem injetar HTML
+  function render(el,text){
+    el.textContent='';
+    text.split(/^[ \t]*```/m).forEach((part,i)=>{
+      if(i%2===0){if(part.trim())el.append(part.trim());return;}
+      const nl=part.indexOf('\n');
+      const lang=part.slice(0,nl<0?0:nl).trim().toLowerCase();
+      const code=part.slice(nl+1).replace(/\n$/,'');
+      const pre=document.createElement('pre');
+      pre.textContent=code;
+      const bar=document.createElement('div');
+      const button=(label,fn)=>{const b=document.createElement('button');b.type='button';b.className='smallbtn';b.textContent=label;b.onclick=()=>fn(b);bar.append(b);};
+      button('Copiar',b=>navigator.clipboard.writeText(code).then(()=>b.textContent='Copiado!'));
+      if(lang==='html')button('Visualizar',b=>{
+        const old=bar.nextElementSibling?.nextElementSibling;
+        if(old?.tagName==='IFRAME'){old.remove();b.textContent='Visualizar';return;}
+        const f=document.createElement('iframe');
+        f.sandbox='allow-scripts';f.srcdoc=code;
+        f.style.cssText='width:100%;height:360px;border:1px solid #dfe5f0;border-radius:9px;background:#fff';
+        pre.after(f);b.textContent='Fechar';
+      });
+      el.append(bar,pre);
+    });
+  }
   async function timedFetch(url,options={},ms=60000){
     const c=new AbortController();
     const t=setTimeout(()=>c.abort(),ms);
@@ -287,7 +311,7 @@ main{padding:14px 12px 18px!important;min-height:100vh}
       const data=await response.json();
       if(!response.ok)throw new Error(data.error||'Não foi possível obter uma resposta.');
       const answer=data.text||'O Gemini não retornou texto.';
-      pending.textContent=answer;
+      render(pending,answer);
       history.push({role:'model',parts:[{text:answer}]});
     }catch(e){
       pending.textContent='Erro: '+e.message;

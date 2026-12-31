@@ -30,7 +30,7 @@ async function chat(req, res) {
   const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': KEY },
-    body: JSON.stringify({ contents: contents || [{ role: 'user', parts: [{ text: message }] }] }),
+    body: JSON.stringify({ systemInstruction: { parts: [{ text: 'Você é o Gemini Code, um assistente de programação. Responda em português, de forma direta. Entregue código completo e funcional em blocos ``` com a linguagem indicada. Para páginas web, prefira um único arquivo HTML com CSS e JS juntos.' }] }, contents: contents || [{ role: 'user', parts: [{ text: message }] }] }),
     signal: AbortSignal.timeout(110000)
   });
   const data = await r.json();
